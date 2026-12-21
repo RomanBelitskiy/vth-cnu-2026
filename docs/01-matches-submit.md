@@ -31,134 +31,102 @@ Frontend SPA, match-analytics-service, roster-service, rank-calculator-service �
 
 ```plantuml
 @startuml 01-matches-submit
-skinparam defaultFontName Arial
-skinparam defaultFontSize 12
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 14
+skinparam monochrome true
+skinparam shadowing false
+skinparam BackgroundColor #FFFFFF
 skinparam ActivityBackgroundColor #FFFFFF
-skinparam ActivityBorderColor #444444
-skinparam ArrowColor #444444
+skinparam ActivityDiamondBackgroundColor #FFFFFF
+skinparam NoteBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #000000
+skinparam ArrowColor #000000
 skinparam SwimlaneTitleFontStyle bold
+skinparam SwimlaneTitleFontSize 14
 title POST /api/v1/matches/submit
 
 |Frontend SPA (Client)|
 start
-:Капітан заповнює форму
-і натискає Submit;
-:Бере href і метод з
-_links.submit_match ростеру;
-:POST /api/v1/matches/submit
+:Капітан натискає Submit;
+:POST за _links.submit_match
 Authorization: Bearer <JWT>;
+note right
+  На будь-яку відповідь 4xx/5xx
+  SPA показує картку помилки
+end note
 
 |match-analytics-service|
-if ([є заголовок Bearer?]) then (ні)
+if ([є Bearer-токен?]) then (ні)
   :401 Unauthorized;
-  |Frontend SPA (Client)|
-  :Картка помилки;
   stop
 else (так)
 endif
-|match-analytics-service|
-if ([статистика коректна\n(kills, deaths, ACS >= 0)?]) then (ні)
+if ([kills, deaths, ACS >= 0?]) then (ні)
   :400 Bad Request
   (DomainException);
-  |Frontend SPA (Client)|
-  :Картка помилки;
   stop
 else (так)
 endif
-|match-analytics-service|
-:GET /api/v1/rosters/{id}
-(з тим самим токеном);
+:GET /api/v1/rosters/{id};
 
 |roster-service|
 if ([JWT валідний?]) then (ні)
-  :401 INVALID_TOKEN;
-  |match-analytics-service|
-  :400 Bad Request
-  (Could not verify roster);
-  |Frontend SPA (Client)|
-  :Картка помилки;
+  :401 INVALID_TOKEN,
+  match-analytics → 400;
   stop
 else (так)
 endif
-|roster-service|
-:Завантажити Roster
-з roster_db;
+:Roster з roster_db;
 
 |match-analytics-service|
-if ([статус ростеру]) then (ARCHIVED)
-  :409 Conflict
-  (матч уже відправлено);
-  |Frontend SPA (Client)|
-  :Картка "Match Already Submitted";
+if ([ростер ARCHIVED?]) then (так)
+  :409 Conflict;
   stop
-elseif () then (DRAFT або 404)
+elseif ([ростер LOCKED?]) then (ні)
   :400 Bad Request
-  (ростер не LOCKED);
-  |Frontend SPA (Client)|
-  :Картка помилки;
+  (DRAFT або 404);
   stop
-else (LOCKED)
+else (так)
 endif
-
-|match-analytics-service|
-:POST /internal/v1/calculate-rating
-{isWin, roundMargin, kills, ...};
+:POST /internal/v1/calculate-rating;
 
 |rank-calculator-service|
-:RatingPolicy рахує
-deltaRR і tierStatus;
-:200 {deltaRR, tierStatus};
+:RatingPolicy:
+deltaRR, tierStatus;
 
 |match-analytics-service|
-:Match.record(...);
 :POST /api/v1/rosters/{id}/archive;
 
 |roster-service|
-if ([ростер ще не ARCHIVED?]) then (так)
-  :LOCKED -> ARCHIVED,
-  204 No Content;
-else (ні)
-  :409 ROSTER_ALREADY_ARCHIVED;
-  |match-analytics-service|
-  :409 Conflict;
-  |Frontend SPA (Client)|
-  :Картка "Match Already Submitted";
-  stop
-endif
-
-|analytics_db|
-:BEGIN
-INSERT matches
-INSERT match_players;
-
-|match-analytics-service|
-if ([транзакція закомічена?]) then (ні)
-  |roster-service|
-  :POST /api/v1/rosters/{id}/unarchive
-  (компенсуючий відкат);
-  |match-analytics-service|
-  :500 Internal Server Error;
-  |Frontend SPA (Client)|
-  :Картка помилки;
+if ([ростер ще не ARCHIVED?]) then (ні)
+  :409 ROSTER_ALREADY_ARCHIVED,
+  match-analytics → 409;
   stop
 else (так)
-  |analytics_db|
-  :COMMIT;
 endif
+:LOCKED → ARCHIVED (204);
+
+|analytics_db|
+:INSERT matches, match_players
+(одна транзакція);
 
 |match-analytics-service|
+if ([commit успішний?]) then (ні)
+  :Відкат архівації;
+  |roster-service|
+  :POST .../unarchive
+  (компенсація);
+  |match-analytics-service|
+  :500 Internal Server Error;
+  stop
+else (так)
+endif
 :200 {matchId, deltaRR, tierStatus};
 
 |Frontend SPA (Client)|
-:Показує +/- RR;
-:Re-GET /api/v1/rosters/{id};
-
-|roster-service|
-:status ARCHIVED,
-_links: self, unarchive;
-
-|Frontend SPA (Client)|
-:Перемальовує кнопки за _links;
+:Показує ±RR;
+:Re-GET ростеру,
+кнопки за новими _links;
 stop
 @enduml
 ```
