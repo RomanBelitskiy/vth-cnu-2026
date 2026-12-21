@@ -307,6 +307,28 @@ paths:
         '200':
           description: RR Delta & Tier Status
 
+  /api/v1/health:
+    get:
+      summary: Liveness/readiness check (exposed by every service on its own port)
+      description: |
+        Public endpoint, no JWT required. Used by the frontend prewarmCloudServices()
+        to wake up Cloud Run instances and Neon. roster-service and match-analytics-service
+        also run `SELECT 1` against their PostgreSQL database; rank-calculator-service has no database.
+      tags: [Observability]
+      responses:
+        '200':
+          description: Service is up (and its database is reachable)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Service is running but its database is not reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -315,6 +337,21 @@ components:
       bearerFormat: JWT
 
   schemas:
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        service:
+          type: string
+          example: roster-service
+        database:
+          type: string
+          enum: [UP, DOWN]
+          description: Absent for rank-calculator-service
+
     LoginRequest:
       type: object
       required: [playerTag, pin]
