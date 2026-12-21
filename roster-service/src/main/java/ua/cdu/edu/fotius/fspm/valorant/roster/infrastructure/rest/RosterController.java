@@ -50,6 +50,12 @@ public class RosterController {
         "Ascent", "Bind", "Haven", "Split", "Icebox", "Breeze", "Fracture", "Pearl", "Lotus", "Sunset", "Abyss"
     );
 
+    // Порушення інваріантів стану агрегату Roster -> 409 Conflict.
+    // ROSTER_FULL: 6-й агент у DRAFT; ROSTER_NOT_IN_DRAFT: зміна складу LOCKED/ARCHIVED ростеру.
+    private static final Set<String> CONFLICT_CODES = Set.of(
+        "SLOT_OCCUPIED", "ROSTER_ALREADY_ARCHIVED", "ROSTER_FULL", "ROSTER_NOT_IN_DRAFT"
+    );
+
     private static final Logger log = LoggerFactory.getLogger(RosterController.class);
 
     private final RosterApplicationService rosterService;
@@ -250,10 +256,8 @@ public class RosterController {
         } else if (ex.getCode().startsWith("NOT_FOUND")) {
             status = HttpStatus.NOT_FOUND;
             log.warn("Domain error (not found): {} - {}", ex.getCode(), ex.getMessage());
-        } else if (ex.getCode().startsWith("SLOT_OCCUPIED")) {
-            status = HttpStatus.CONFLICT;
-            log.warn("Domain error (conflict): {} - {}", ex.getCode(), ex.getMessage());
-        } else if (ex.getCode().startsWith("ROSTER_ALREADY_ARCHIVED")) {
+        } else if (CONFLICT_CODES.contains(ex.getCode())) {
+            // запит синтаксично коректний, але суперечить поточному стану агрегату
             status = HttpStatus.CONFLICT;
             log.warn("Domain error (conflict): {} - {}", ex.getCode(), ex.getMessage());
         } else {

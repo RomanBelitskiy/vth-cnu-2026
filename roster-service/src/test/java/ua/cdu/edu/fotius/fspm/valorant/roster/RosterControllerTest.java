@@ -57,6 +57,14 @@ class RosterControllerTest {
         return body.substring(start, end);
     }
 
+    private void addAgent(String token, int slot, String playerId, String agentKey) {
+        var req = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                new RosterController.AddAgentRequest(slot, playerId, agentKey))
+            .header("X-Player-Id", "p-001")
+            .header("Authorization", "Bearer " + token);
+        assertEquals(HttpStatus.OK, client.toBlocking().exchange(req, String.class).getStatus());
+    }
+
     @BeforeEach
     void beforeEach() {
         // Pure DB: create a fresh empty test roster for this test
@@ -122,6 +130,54 @@ class RosterControllerTest {
             var ex = assertThrows(HttpClientResponseException.class,
                     () -> client.toBlocking().exchange(slotReq, String.class));
             assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        }
+
+        @Test
+        @DisplayName("WHEN adding a 6th agent to a full DRAFT roster THEN 409 Conflict (ROSTER_FULL)")
+        void testSixthAgentReturns409() throws Exception {
+            String token = authToken();
+            String[] agents = {"jett", "omen", "sova", "killjoy", "sage"};
+            for (int i = 0; i < agents.length; i++) {
+                addAgent(token, i + 1, "p-00" + (i + 1), agents[i]);
+            }
+
+            var sixthReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                    "{\"playerId\":\"p-005\",\"agentKey\":\"raze\"}")
+                .header("Content-Type", "application/json")
+                .header("X-Player-Id", "p-001")
+                .header("Authorization", "Bearer " + token);
+            var ex = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(sixthReq, String.class));
+            assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+            assertTrue(ex.getResponse().getBody(String.class).orElse("").contains("ROSTER_FULL"));
+        }
+
+        @Test
+        @DisplayName("WHEN changing agents of a LOCKED roster THEN 409 Conflict (ROSTER_NOT_IN_DRAFT)")
+        void testModifyLockedRosterReturns409() throws Exception {
+            String token = authToken();
+            addAgent(token, 1, "p-001", "jett");
+            addAgent(token, 2, "p-002", "omen");
+
+            var lockReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/lock", "")
+                .header("X-Player-Id", "p-001")
+                .header("Authorization", "Bearer " + token);
+            assertEquals(HttpStatus.NO_CONTENT, client.toBlocking().exchange(lockReq, String.class).getStatus());
+
+            var addReq = HttpRequest.POST("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents",
+                    new RosterController.AddAgentRequest(3, "p-003", "sova"))
+                .header("X-Player-Id", "p-001")
+                .header("Authorization", "Bearer " + token);
+            var addEx = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(addReq, String.class));
+            assertEquals(HttpStatus.CONFLICT, addEx.getStatus());
+
+            var removeReq = HttpRequest.DELETE("/api/v1/rosters/" + TEST_ROSTER_ID + "/agents/omen")
+                .header("X-Player-Id", "p-001")
+                .header("Authorization", "Bearer " + token);
+            var removeEx = assertThrows(HttpClientResponseException.class,
+                    () -> client.toBlocking().exchange(removeReq, String.class));
+            assertEquals(HttpStatus.CONFLICT, removeEx.getStatus());
         }
 
         @Test
